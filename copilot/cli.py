@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import uuid
 
+from langgraph.types import Command
+
 from langgraph.checkpoint.memory import InMemorySaver
 
 from copilot.agent import build_agent
@@ -65,6 +67,40 @@ def chat() -> None:
             {"messages": [{"role": "user", "content": text}]},
             config={"configurable": {"thread_id": thread_id}},
         )
+
+        if "__interrupt__" in result:
+            interrupts = result["__interrupt__"]
+            for interrupt in interrupts:
+                value = getattr(interrupt, "value", interrupt)
+                print("Refund approval required:")
+                if isinstance(value, dict):
+                    for key in ("order_id", "sku", "reason", "amount"):
+                        if key in value:
+                            print(f"{key}: {value[key]}")
+                decision = input("Approve refund? (approve/reject): ").strip().lower()
+                reason = input("Decision reason: ").strip()
+                if decision not in {"approve", "reject"}:
+                    decision = "reject"
+                    if not reason:
+                        reason = "Invalid staff decision"
+                log_event(
+                    log_path,
+                    "approval",
+                    thread_id=thread_id,
+                    tool="issue_refund",
+                    decision=decision,
+                    reason=reason,
+                )
+                if decision == "approve":
+                    result = agent.invoke(
+                        Command(resume={"decisions": [{"type": "approve"}]}),
+                        config={"configurable": {"thread_id": thread_id}},
+                    )
+                else:
+                    result = agent.invoke(
+                        Command(resume={"decisions": [{"type": "reject", "message": reason}]}),
+                        config={"configurable": {"thread_id": thread_id}},
+                    )
 
         messages = result.get("messages", [])
         reply = ""
