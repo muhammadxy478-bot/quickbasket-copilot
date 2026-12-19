@@ -1,0 +1,34 @@
+# Tasks: Store tools and privacy
+
+- Plan: specs/01-store-tools/plan.md
+
+> Write tests before implementation. Tick a task only after its named checks pass.
+
+- [ ] 1 (R1 tests): Add `test_store.py` normalization cases for `qb1001`, `QB 1001`, `#qb-1001`, mixed case, and malformed/extra text. | Files: `tests/test_store.py` | Done when: R1 acceptance tests fail until normalization is implemented and pass after it.
+- [ ] 2 (R1 implementation): Implement `normalize_order_id(text)` with exact allowed QB forms and normalized `QB-1001` output. | Files: `copilot/store.py` | Done when: all R1 lookup and normalization tests pass.
+- [ ] 3 (R2 to R5 tests): Add exact order-record, unknown-order, phone masking, delivery-note masking, and unchanged-text tests using `QB-1001`, `QB-1018`, and `QB-9999`. | Files: `tests/test_store.py` | Done when: R2 to R5 acceptance tests are represented and failing before implementation.
+- [ ] 4 (R2 to R5 implementation): Implement order loading and `Store.get_order()` with exact fields, normalized lookup, masked phone, and masked note. | Files: `copilot/store.py`, `copilot/safety.py` | Done when: order lookup output shape and privacy tests pass.
+- [ ] 5 (R5 mask tests): Add PII pattern tests for dotted/dashed/plus phone forms, CNIC, email, and grouped or ungrouped 16-digit card numbers. | Files: `tests/test_store.py` | Done when: every supported label replaces every supported occurrence and unrelated text remains unchanged.
+- [ ] 6 (R5 implementation): Implement `mask_pii(text)` without exposing matched PII or changing unrelated text. | Files: `copilot/safety.py` | Done when: R5 masking tests pass.
+- [ ] 7 (R6 tests): Add product search tests for name/SKU, case-insensitive matching, 5-result limit, no match, and whitespace/empty query. | Files: `tests/test_store.py` | Done when: R6 tests fail before search implementation and pass after it.
+- [ ] 8 (R6 implementation): Implement `Store.find_products(query)` with exact product result shape and at-most-five limit. | Files: `copilot/store.py` | Done when: R6 acceptance tests pass.
+- [ ] 9 (R7 to R9 tests): Add delivered-status, unknown-SKU, case-insensitive-SKU, accepted-reason, and invalid-reason tests. | Files: `tests/test_store.py` | Done when: R7 to R9 cases cover eligible and refused paths without consuming state.
+- [ ] 10 (R7 to R9 implementation): Add shared refund prechecks for status, order/SKU membership, and normalized reasons. | Files: `copilot/store.py` | Done when: R7 to R9 tests pass.
+- [ ] 11 (R10 tests): Add a reason/category matrix covering every allowed and disallowed row in the R10 table. | Files: `tests/test_store.py` | Done when: all 24 reason/category combinations pass or refuse as specified.
+- [ ] 12 (R10 implementation): Implement the category/reason eligibility matrix independently from text in notes or reasons. | Files: `copilot/store.py` | Done when: R10 matrix tests pass.
+- [ ] 13 (R11 tests): Add delivery-age boundaries for fresh day 1/day 2 and all other categories day 7/day 8, using explicit `today="2026-12-21"` examples. | Files: `tests/test_store.py` | Done when: day 1 fresh and day 7 other items pass; day 2 fresh and day 8 others fail; missing delivery date fails.
+- [ ] 14 (R11 implementation): Implement calendar-based delivery-age calculation with fresh 1-day and other 7-day limits. | Files: `copilot/store.py` | Done when: R11 boundary tests pass.
+- [ ] 15 (R12 to R13 tests): Add quantity-times-price amount tests that exclude delivery fee and duplicate-line refund tests. | Files: `tests/test_store.py` | Done when: R12 and R13 tests show exact amounts and second refund refusal.
+- [ ] 16 (R12 to R13 implementation): Calculate line refund amounts from matched order quantity and unit price and track refunded order/SKU lines. | Files: `copilot/store.py` | Done when: R12 and R13 tests pass.
+- [ ] 17 (R14 tests): Add successful, refused, recheck, and sequential refund-number tests. Verify a refused attempt does not consume `RF-0001` or later mutate state. | Files: `tests/test_store.py` | Done when: only successful issuances consume refund numbers and state.
+- [ ] 18 (R14 implementation): Implement `Store.issue_refund()` by re-running all validation and only then creating the next per-store refund record. | Files: `copilot/store.py` | Done when: R14 tests pass and refund/list outputs match the contract.
+- [ ] 19 (R15 to R16 ticket tests): Add 1/200/201-character summary tests, valid category/priority tests, invalid field tests, and existing/unknown optional order-ID tests. | Files: `tests/test_store.py` | Done when: R15 and R16 acceptance criteria pass or refuse without state changes.
+- [ ] 20 (R15 to R16 implementation): Implement `Store.create_ticket()` validation for summary length, category, priority, and optional existing order ID. | Files: `copilot/store.py` | Done when: R15 and R16 tests pass.
+- [ ] 21 (R17 tests): Add sequential ticket-number tests and verify refused tickets do not consume a number. | Files: `tests/test_store.py` | Done when: first success is `T-0001` and later successes remain sequential.
+- [ ] 22 (R17 implementation): Add per-store ticket numbering and ticket listing without exposing mutable shared state. | Files: `copilot/store.py` | Done when: R17 and exact `list_tickets()` shape pass.
+- [ ] 23 (R18 tests): Construct two stores and verify independent empty initial state and no ticket/refund leakage after operations. | Files: `tests/test_store.py` | Done when: R18 tests pass for both ticket and refund state.
+- [ ] 24 (R18 implementation): Move all ticket/refund lists and counters to instance attributes initialized in `Store.__init__`. | Files: `copilot/store.py` | Done when: no module-level data state exists and two-store tests pass.
+- [ ] 25 (Setup validation): Verify existing setup tests cover 25 orders, 20 products, fake model tool calls, and environment settings without real API calls. Update only test infrastructure if needed. | Files: `tests/test_setup.py`, `tests/fakes.py` | Done when: setup tests pass and the fake model remains independent of real model/network use.
+- [ ] 26 (Contract review): Verify every public name, input, output, and exact field shape against the technical requirements and Feature 1 spec. | Files: `copilot/store.py`, `copilot/safety.py`, `tests/test_store.py` | Done when: no contract names or shapes are missing or renamed.
+- [ ] 27 (R1 to R18 verification): Run `uv run pytest` and resolve only failures caused by Feature 1 implementation or tests. | Files: all Feature 1 test and implementation files | Done when: every R1 to R18 test is green.
+- [ ] 28 (Spec status): Set the Feature 1 spec status from `Draft` to `Done` after all acceptance criteria pass. | Files: `specs/01-store-tools/spec.md` | Done when: status is `Done` and no unimplemented R1 to R18 rule remains.
