@@ -1,0 +1,37 @@
+# Tasks: Support chat agent and logs
+
+- Plan: specs/02-agent-logs/plan.md
+
+> Write tests before code. Tick [x] only after the named offline check passes.
+
+- [ ] 1 (R24 tests): Create `tests/test_agent.py` failing tests that expect exactly five agent tool names and exact input names. | Files: `tests/test_agent.py` | Done when: no missing/extra tool or mismatched input-name test is present in passing code.
+- [ ] 2 (R24 tests): Add `FakeChatModel` tool-call scripts for `get_order`, `find_products`, `check_refund`, `issue_refund`, and `create_ticket`. | Files: `tests/test_agent.py`, `tests/fakes.py` (reuse first) | Done when: every tool call reaches the matching store method with exact arguments in an offline test.
+- [ ] 3 (R24 implementation): Implement the five tool wrappers and `TOOL_NAMES` in `copilot/agent.py`; return store results as model-readable text. | Files: `copilot/agent.py` | Done when: R24 tool-name and delegation tests pass.
+- [ ] 4 (R25 tests): Add tests proving policy text is in the agent instructions and scripted order facts come only from tool results. | Files: `tests/test_agent.py` | Done when: the policy and no-invention behavior tests fail before implementation and pass after it.
+- [ ] 5 (R25 tests): Add scripted tests for refund-check-before-promise, QuickBasket-only answers, and ticket creation when unsolved. | Files: `tests/test_agent.py` | Done when: refund, language/topic, and ticket behavior are covered with the fake model.
+- [ ] 6 (R25 implementation): Add the policy/system prompt behavior to `build_agent()` using the R25 support instructions. | Files: `copilot/agent.py`, `data/policies.md` | Done when: R25 agent-prompt tests pass and no policy rule is duplicated incorrectly.
+- [ ] 7 (R26 tests): Add same-thread memory and two-thread isolation tests using `FakeChatModel` and an in-memory checkpointer. | Files: `tests/test_agent.py` | Done when: prior messages are seen only by the same thread and no cross-thread memory leaks.
+- [ ] 8 (R26 implementation): Configure `build_agent()` with the caller's checkpointer or LangGraph's in-memory saver and explicit thread configuration in chat. | Files: `copilot/agent.py`, `copilot/cli.py` | Done when: R26 same-thread and isolation tests pass.
+- [ ] 9 (R27 tests): Add offline CLI tests for visible tool activity, final-only reply printing, `new`, and `exit`. | Files: `tests/test_agent.py`, `tests/test_logs.py` | Done when: new/exit and non-streaming behavior tests pass without a real model.
+- [ ] 10 (R27 implementation): Implement the chat terminal loop to show tool steps, retain a thread, start fresh on `new`, and stop on `exit`. | Files: `copilot/cli.py`, `copilot/agent.py` | Done when: R27 chat command behavior passes.
+- [ ] 11 (R28 tests): Add fake-tool-error tests that verify safe continuation, apology/ticket prompt behavior, and masked error logging. | Files: `tests/test_agent.py`, `tests/test_logs.py` | Done when: tool exceptions do not escape the agent and one safe follow-up reply is scripted.
+- [ ] 12 (R28 implementation): Add tool-error middleware for R28 and log safe tool failure events. | Files: `copilot/agent.py`, `copilot/logs.py` | Done when: R28 tool-error tests pass.
+- [ ] 13 (R29 tests): Inspect environment/model configuration and assert no temperature or real key appears in agent/store/log code. | Files: `tests/test_setup.py`, `tests/test_agent.py` | Done when: model/key/temperature source checks pass offline.
+- [ ] 14 (R29 implementation): Keep model creation only in `copilot/config.py`; ensure `build_agent()` only receives and uses the passed model. | Files: `copilot/agent.py`, `copilot/config.py` | Done when: R29 source and setup tests pass.
+- [ ] 15 (L1 to L3 tests): Create `tests/test_logs.py` for JSONL one-object-per-line format and exact base fields/levels/events. | Files: `tests/test_logs.py` | Done when: L1 to L3 format tests fail first and pass after implementation.
+- [ ] 16 (L1 to L3 implementation): Implement `log_event()` JSONL append behavior, ISO time, level, event, and optional `thread_id`. | Files: `copilot/logs.py` | Done when: L1 to L3 tests pass.
+- [ ] 17 (L4 tests): Add nested PII, API-key, and message/blocked-text truncation tests using `tmp_path`. | Files: `tests/test_logs.py` | Done when: no raw PII/key or over-limit text remains in log values.
+- [ ] 18 (L4 implementation): Reuse/make recursive masking in `log_event()` and truncate message text and blocked text at exact limits. | Files: `copilot/logs.py`, `copilot/safety.py` | Done when: L4 tests pass for all R5 types and nested structures.
+- [ ] 19 (L5 tests): Add tool-call log tests for exact `tool`, masked `args`, `ok`, and non-negative elapsed `ms`. | Files: `tests/test_logs.py` | Done when: success/failure tool call fields and masked args pass.
+- [ ] 20 (L5 implementation): Wrap tool calls with timing and `tool_call` logging; preserve raw arguments only outside the log copy. | Files: `copilot/agent.py`, `copilot/logs.py` | Done when: L5 tests pass.
+- [ ] 21 (L6 tests): Add approval tests for `approve`, `reject`, and `auto` with exact refund-tool fields. | Files: `tests/test_logs.py` | Done when: valid decision and reason fields are verified.
+- [ ] 22 (L6 implementation): Add approval event logging support for refund decisions and reasons. | Files: `copilot/agent.py`, `copilot/logs.py` | Done when: L6 tests pass; no approval middleware from Feature 3 is implemented.
+- [ ] 23 (L7 tests): Add missing-file and mixed-event summary tests, including false tool calls, blocks, refund decisions, and error levels. | Files: `tests/test_logs.py` | Done when: the exact eight-key dict and every counter pass.
+- [ ] 24 (L7 implementation): Implement `summarize_logs()` with exact key names and counting semantics. | Files: `copilot/logs.py` | Done when: L7 tests pass.
+- [ ] 25 (L8 tests): Add CLI tests for the summary command and `logs --last 20`, including `>20` line input. | Files: `tests/test_logs.py` | Done when: only the last 20 events are shown and summary output is readable.
+- [ ] 26 (L8 implementation): Implement `logs` and `logs --last 20` output formatting in `copilot/cli.py`. | Files: `copilot/cli.py` | Done when: L8 tests pass.
+- [ ] 27 (Agent integration): Build the offline agent with the fake model, store, and checkpointer; verify the five tools execute inside `create_agent`. | Files: `copilot/agent.py`, `tests/test_agent.py` | Done when: fake model tool call and follow-up response tests pass end to end.
+- [ ] 28 (Contract review): Compare public names, inputs, outputs, log keys, event names, and commands with TECH-REQUIREMENTS section 4 and section 6. | Files: `copilot/agent.py`, `copilot/logs.py`, `copilot/cli.py`, tests | Done when: no contract mismatch remains.
+- [ ] 29 (Feature boundary): Confirm no G1 to G10 implementation, no triage code, no real payment, and no RAG/persistence code was added. | Files: `copilot/`, `tests/` | Done when: source review passes and out-of-scope features remain absent.
+- [ ] 30 (Verification): Run `uv run pytest` and resolve only Feature 2 implementation/test failures. | Files: all Feature 2 files | Done when: the complete offline pytest suite passes.
+- [ ] 31 (Spec status): Set the Feature 2 spec status from `Draft` to `Done` after all R24 to R29 and L1 to L8 tests pass. | Files: `specs/02-agent-logs/spec.md` | Done when: status is `Done` and no unimplemented acceptance criterion remains.
