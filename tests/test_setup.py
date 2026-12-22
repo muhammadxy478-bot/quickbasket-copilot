@@ -1,8 +1,10 @@
 import json
+from unittest.mock import Mock
+
 from langchain_core.tools import tool
 
-from copilot.config import get_model, store_today
-from tests.fakes import FakeChatModel
+from copilot.config import get_embeddings, get_model, get_vector_client, store_today
+from tests.fakes import FakeChatModel, fake_embeddings, memory_qdrant
 
 
 def test_data_files_load_expected_counts() -> None:
@@ -60,3 +62,66 @@ def test_missing_api_key_stops_with_clear_message(monkeypatch) -> None:
         assert "GOOGLE_API_KEY" in str(exc)
     else:
         raise AssertionError("get_model should reject a missing API key")
+
+
+def test_get_embeddings_uses_environment_settings(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_constructor(**kwargs: object) -> Mock:
+        captured.update(kwargs)
+        return Mock()
+
+    monkeypatch.setattr("copilot.config.GoogleGenerativeAIEmbeddings", fake_constructor)
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setenv("EMBEDDING_MODEL", "gemini-embedding-001")
+    monkeypatch.setenv("EMBEDDING_DIM", "768")
+
+    get_embeddings()
+
+    assert captured == {
+        "model": "gemini-embedding-001",
+        "google_api_key": "test-key",
+        "output_dimensionality": 768,
+    }
+
+
+def test_get_vector_client_uses_cloud_settings(monkeypatch) -> None:
+    client = Mock()
+    constructor = Mock(return_value=client)
+    monkeypatch.setattr("copilot.config.QdrantClient", constructor)
+    monkeypatch.setenv("QDRANT_URL", "https://qdrant.example")
+    monkeypatch.setenv("QDRANT_API_KEY", "test-qdrant-key")
+
+    assert get_vector_client() is client
+    constructor.assert_called_once_with(
+        url="https://qdrant.example",
+        api_key="test-qdrant-key",
+    )
+
+
+def test_get_vector_client_uses_local_path(monkeypatch) -> None:
+    client = Mock()
+    constructor = Mock(return_value=client)
+    monkeypatch.setattr("copilot.config.QdrantClient", constructor)
+    monkeypatch.setenv("QDRANT_URL", "")
+    monkeypatch.setenv("QDRANT_PATH", "qdrant_data")
+
+    assert get_vector_client() is client
+    constructor.assert_called_once_with(path="qdrant_data")
+
+
+def test_fake_embeddings_are_deterministic() -> None:
+    embeddings = fake_embeddings()
+
+    assert embeddings.embed_query("same text") == embeddings.embed_query("same text")
+    assert embeddings.embed_query("same text") != embeddings.embed_query(
+        "different text"
+    )
+
+
+def test_memory_qdrant_uses_in_memory_storage() -> None:
+    client = memory_qdrant()
+    try:
+        assert client.get_collections().collections == []
+    finally:
+        client.close()
