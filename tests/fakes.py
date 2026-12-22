@@ -3,10 +3,20 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Sequence
 
+from langchain_core.embeddings.fake import DeterministicFakeEmbedding
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel, Field
+from qdrant_client import QdrantClient
+
+
+def fake_embeddings() -> DeterministicFakeEmbedding:
+    return DeterministicFakeEmbedding(size=64)
+
+
+def memory_qdrant() -> QdrantClient:
+    return QdrantClient(":memory:")
 
 
 class FakeChatModel(BaseChatModel):
