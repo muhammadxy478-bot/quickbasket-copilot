@@ -18,6 +18,13 @@ VALID_EVENTS = {
     "prompt_leak_blocked",
     "chat_flagged",
     "error",
+    "login",
+    "escalated",
+    "ticket_created",
+    "ticket_updated",
+    "refund_paid",
+    "refund_ticket",
+    "rate_limited",
 }
 
 
