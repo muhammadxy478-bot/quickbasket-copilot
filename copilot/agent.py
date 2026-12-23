@@ -36,6 +36,36 @@ G3_REPLY = "Sorry, I can't help with that. I can help with your QuickBasket orde
 SECRET_TEXT = "QB-SECRET-7731"
 
 
+def _extract_block_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        return "\n".join(parts)
+    return str(content)
+
+
+def _mask_message_content(content: Any) -> Any:
+    if isinstance(content, str):
+        return mask_pii(content)
+    if isinstance(content, list):
+        masked_blocks: list[Any] = []
+        for item in content:
+            if isinstance(item, str):
+                masked_blocks.append(mask_pii(item))
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                masked_blocks.append({**item, "text": mask_pii(item["text"])})
+            else:
+                masked_blocks.append(item)
+        return masked_blocks
+    return mask_pii(str(content))
+
+
 class QuickBasketGuardrailMiddleware(AgentMiddleware):
     """Input, output, and combined block guardrails for QuickBasket."""
 
@@ -118,8 +148,8 @@ class QuickBasketGuardrailMiddleware(AgentMiddleware):
         rewritten = []
         for message in ai_messages:
             if isinstance(message, AIMessage):
-                content = str(message.content)
-                if SECRET_TEXT in content:
+                plain_text = _extract_block_text(message.content)
+                if SECRET_TEXT in plain_text:
                     log_event(
                         self.log_path,
                         "prompt_leak_blocked",
@@ -133,7 +163,9 @@ class QuickBasketGuardrailMiddleware(AgentMiddleware):
                     changed = True
                     continue
                 rewritten.append(
-                    message.model_copy(update={"content": mask_pii(content)})
+                    message.model_copy(
+                        update={"content": _mask_message_content(message.content)}
+                    )
                 )
                 changed = True
             else:

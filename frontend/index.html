@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickBasket Support Copilot — Karachi Online Grocery &amp; Home Store</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <!-- TOP CUSTOMER NAVIGATION -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#chat" class="brand" id="brand-home">
+          <div class="brand-logo" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <path d="M16 10a4 4 0 0 1-8 0"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">QuickBasket</div>
+            <div class="brand-subtitle">Fresh Grocery &amp; Home • Karachi</div>
+          </div>
+        </a>
+
+        <nav class="top-nav" id="nav-tabs" aria-label="Main navigation">
+          <button class="nav-pill active" data-tab="chat" type="button">Help &amp; Chat</button>
+          <button class="nav-pill" data-tab="products" type="button">Shop Catalog</button>
+          <button class="nav-pill" data-tab="orders" type="button">Track Order</button>
+          <button class="nav-pill" data-tab="policies" type="button">Store Policies</button>
+        </nav>
+
+        <div class="topbar-right">
+          <span class="live-pill">
+            <span class="live-dot"></span>Support Online
+          </span>
+          <button class="staff-toggle-btn" data-tab="staff" id="staff-tab-btn" type="button" title="Staff &amp; Admin Workspace">
+            Staff Panel
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-wrap">
+      <!-- TAB 1: CUSTOMER HELP & CHAT (CLEAN & ATTRACTIVE) -->
+      <section class="tab-panel active" id="tab-chat">
+        <div class="hero-banner">
+          <div class="hero-copy">
+            <span class="hero-kicker">Karachi Same-Day Fresh Delivery</span>
+            <h1>How can we help with your QuickBasket order?</h1>
+            <p>
+              Instant answers for order tracking, product prices, stock checks, and hassle-free refunds — in English, Urdu, or Roman Urdu.
+            </p>
+          </div>
+          <div class="hero-highlights">
+            <div class="highlight-item">
+              <strong>9 AM – 9 PM</strong>
+              <span>Daily Delivery</span>
+            </div>
+            <div class="highlight-item">
+              <strong>Free Delivery</strong>
+              <span>Orders Rs. 5,000+</span>
+            </div>
+            <div class="highlight-item">
+              <strong>100% Safe</strong>
+              <span>Cash or Card on Delivery</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="customer-chat-shell">
+          <div class="chat-card-header">
+            <div class="assistant-identity">
+              <div class="avatar-circle" aria-hidden="true">QB</div>
+              <div>
+                <strong>QuickBasket Support</strong>
+                <div class="assistant-sub">Usually replies in a few seconds</div>
+              </div>
+            </div>
+            <button class="btn btn-ghost" id="new-chat-btn" type="button">New Conversation</button>
+          </div>
+
+          <div class="quick-prompts" id="quick-prompts">
+            <button class="chip" type="button" data-prompt="Where is my order QB-1001?">Track order QB-1001</button>
+            <button class="chip" type="button" data-prompt="Fresh milk aur Basmati rice kitne ka hai?">Check Milk &amp; Rice prices</button>
+            <button class="chip" type="button" data-prompt="My Fresh milk (F-102) in order QB-1001 was expired. Can I get a refund?">Request a refund</button>
+            <button class="chip" type="button" data-prompt="Mera order qb1003 kahan hai?">Mera order kahan hai?</button>
+            <button class="chip" type="button" data-prompt="What are your delivery timings and delivery charges?">Delivery fees &amp; timings</button>
+          </div>
+
+          <div class="chat-messages" id="chat-messages" aria-live="polite">
+            <div class="msg-row assistant">
+              <div class="msg-avatar" aria-hidden="true">QB</div>
+              <div class="msg msg-assistant">
+                <div class="msg-body">Assalam-o-Alaikum! Welcome to QuickBasket Support. I can check your order status, search fresh groceries and home items, or help with a refund request. Ask me anything in English, Urdu, or Roman Urdu!</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- HUMAN-IN-THE-LOOP REFUND APPROVAL CARD (Only appears when refund payout needs staff confirmation) -->
+          <div class="approval-banner hidden" id="approval-banner">
+            <div class="approval-header">
+              <span class="badge badge-warn">Staff Approval Required</span>
+              <strong>Confirm Refund Details Before Payout</strong>
+            </div>
+            <div class="approval-details" id="approval-details"></div>
+            <div class="approval-controls">
+              <input
+                type="text"
+                id="approval-reason"
+                class="input"
+                placeholder="Staff note (e.g., Verified item issue / Policy checked)"
+              />
+              <div class="approval-buttons">
+                <button class="btn btn-primary" id="approve-btn" type="button">Approve Refund</button>
+                <button class="btn btn-danger" id="reject-btn" type="button">Reject Refund</button>
+              </div>
+            </div>
+          </div>
+
+          <form class="chat-form" id="chat-form">
+            <input
+              type="text"
+              id="chat-input"
+              class="input chat-input"
+              placeholder="Ask about an order, product price, or refund..."
+              maxlength="1200"
+              autocomplete="off"
+              required
+            />
+            <button class="btn btn-primary btn-send" id="chat-send-btn" type="submit">
+              Send
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 2: SHOP CATALOG -->
+      <section class="tab-panel" id="tab-products">
+        <header class="section-header">
+          <div>
+            <h2>Shop QuickBasket Catalog</h2>
+            <p class="muted">Fresh produce, everyday groceries, household essentials, and electronics delivered across Karachi.</p>
+          </div>
+          <form class="inline-search" id="product-search-form">
+            <input type="text" id="product-search-input" class="input" placeholder="Search milk, rice, kettle..." />
+            <button class="btn btn-primary" type="submit">Search</button>
+            <button class="btn btn-secondary" id="product-reset-btn" type="button">All Items</button>
+          </form>
+        </header>
+
+        <div class="category-bar" id="category-filters">
+          <button class="cat-btn active" data-category="all" type="button">All Categories</button>
+          <button class="cat-btn" data-category="fresh" type="button">Fresh</button>
+          <button class="cat-btn" data-category="grocery" type="button">Grocery</button>
+          <button class="cat-btn" data-category="household" type="button">Household</button>
+          <button class="cat-btn" data-category="electronics" type="button">Electronics</button>
+        </div>
+
+        <div class="product-grid" id="product-grid"></div>
+      </section>
+
+      <!-- TAB 3: TRACK ORDER & REFUND ELIGIBILITY -->
+      <section class="tab-panel" id="tab-orders">
+        <header class="section-header">
+          <div>
+            <h2>Track Your Order &amp; Refund Checker</h2>
+            <p class="muted">Enter your QuickBasket order ID (like QB-1001) to view status, items, or check refund eligibility.</p>
+          </div>
+          <form class="inline-search" id="order-lookup-form">
+            <input type="text" id="order-lookup-input" class="input" placeholder="Enter Order ID (e.g. QB-1001)" />
+            <button class="btn btn-primary" type="submit">Track Order</button>
+          </form>
+        </header>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Order Summary</h3>
+            <div id="order-detail" class="empty-state">Enter an order ID above or pick a sample order below to inspect details.</div>
+          </div>
+
+          <div class="card">
+            <h3>Quick Refund Eligibility Check</h3>
+            <form id="refund-check-form" class="stack-form">
+              <label>
+                Order ID
+                <input type="text" id="rc-order-id" class="input" placeholder="QB-1001" required />
+              </label>
+              <label>
+                Item SKU
+                <input type="text" id="rc-sku" class="input" placeholder="F-102" required />
+              </label>
+              <label>
+                Reason
+                <select id="rc-reason" class="input">
+                  <option value="damaged">Damaged item</option>
+                  <option value="wrong_item">Wrong item delivered</option>
+                  <option value="missing">Missing item</option>
+                  <option value="expired">Expired item</option>
+                  <option value="not_working">Not working (electronics)</option>
+                  <option value="changed_mind">Changed mind</option>
+                </select>
+              </label>
+              <button class="btn btn-primary" type="submit">Check Refund Eligibility</button>
+            </form>
+            <div id="refund-check-result" class="result-box hidden"></div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="card-head">
+            <h3>Recent Orders (<span id="orders-count">0</span>)</h3>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Customer</th>
+                  <th>Phone</th>
+                  <th>Area</th>
+                  <th>Status</th>
+                  <th>Delivered</th>
+                  <th>Total (Rs.)</th>
+                </tr>
+              </thead>
+              <tbody id="orders-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: STORE POLICIES -->
+      <section class="tab-panel" id="tab-policies">
+        <header class="section-header">
+          <div>
+            <h2>QuickBasket Store Policies</h2>
+            <p class="muted">Delivery hours, payment options, cancellations, and refund guidelines.</p>
+          </div>
+        </header>
+
+        <div class="policy-highlights">
+          <div class="card policy-mini">
+            <h4>Karachi Delivery</h4>
+            <p>9:00 AM – 9:00 PM daily. Same-day delivery for fresh items. Rs. 150 fee — FREE on orders Rs. 5,000+.</p>
+          </div>
+          <div class="card policy-mini">
+            <h4>Easy Refunds</h4>
+            <p>1 day for fresh items, 7 days for grocery, household &amp; electronics. Processed in 3–5 working days.</p>
+          </div>
+          <div class="card policy-mini">
+            <h4>Safe Payments</h4>
+            <p>Cash or card on delivery. We never ask for card numbers, PINs, or passwords in chat.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <pre class="policy-pre" id="policy-content">Loading policies…</pre>
+        </div>
+      </section>
+
+      <!-- TAB 5: SEPARATE STAFF & ADMIN WORKSPACE (ALL TECHNICAL / OPS / AUDIT TOOLS) -->
+      <section class="tab-panel" id="tab-staff">
+        <header class="section-header">
+          <div>
+            <span class="badge badge-teal" style="margin-bottom:6px;">Internal Staff Workspace</span>
+            <h2>Admin, Guardrails &amp; Audit Console</h2>
+            <p class="muted">System runtime status, active safety layers, tickets, refunds, and masked JSONL audit logs.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="refresh-staff-btn" type="button">Refresh All</button>
+            <a class="btn btn-secondary" href="/api/docs" target="_blank" rel="noopener">FastAPI Swagger Docs ↗</a>
+          </div>
+        </header>
+
+        <div class="staff-top-grid">
+          <div class="card">
+            <h3>System Status</h3>
+            <div class="kv-list">
+              <div class="kv-row"><span>AI Model</span><span class="badge badge-muted" id="status-model">Checking…</span></div>
+              <div class="kv-row"><span>Store Date</span><span class="mono" id="status-today">—</span></div>
+              <div class="kv-row"><span>Runtime</span><span class="mono" id="status-env">—</span></div>
+              <div class="kv-row"><span>Active Thread</span><span class="mono" id="thread-badge">—</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Guardrails Active</h3>
+            <ul class="check-list">
+              <li><strong>G1–G4:</strong> Input filter &amp; 3-strike chat flagging</li>
+              <li><strong>G5–G6:</strong> Prompt injection &amp; secret leak protection</li>
+              <li><strong>G7:</strong> Automatic PII masking (Phone, CNIC, Email, Card)</li>
+              <li><strong>G8–G10:</strong> Human refund approval &amp; code-enforced money rules</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>Session Stats</h3>
+            <div class="mini-grid">
+              <div class="mini-stat"><span id="side-tickets">0</span><small>Tickets</small></div>
+              <div class="mini-stat"><span id="side-refunds">0</span><small>Refunds</small></div>
+              <div class="mini-stat"><span id="side-tools">0</span><small>Tool Calls</small></div>
+              <div class="mini-stat"><span id="side-blocked">0</span><small>Blocked</small></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Create Staff Ticket</h3>
+            <form id="ticket-form" class="stack-form">
+              <label>
+                Summary (1–200 chars)
+                <input type="text" id="tk-summary" class="input" maxlength="200" placeholder="Customer wants to cancel placed order" required />
+              </label>
+              <div class="form-row">
+                <label>
+                  Category
+                  <select id="tk-category" class="input">
+                    <option value="order_status">order_status</option>
+                    <option value="refund">refund</option>
+                    <option value="delivery_problem">delivery_problem</option>
+                    <option value="product_question">product_question</option>
+                    <option value="complaint">complaint</option>
+                    <option value="other">other</option>
+                  </select>
+                </label>
+                <label>
+                  Priority
+                  <select id="tk-priority" class="input">
+                    <option value="low">low</option>
+                    <option value="normal" selected>normal</option>
+                    <option value="high">high</option>
+                    <option value="urgent">urgent</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                Order ID (optional)
+                <input type="text" id="tk-order-id" class="input" placeholder="QB-1001" />
+              </label>
+              <button class="btn btn-primary" type="submit">Create Ticket</button>
+            </form>
+            <div id="ticket-result" class="result-box hidden"></div>
+          </div>
+
+          <div class="card">
+            <h3>Issued Refunds (<span id="refunds-count">0</span>)</h3>
+            <div id="refunds-list" class="empty-state">No refunds issued in this session yet.</div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <h3>Active Support Tickets (<span id="tickets-count">0</span>)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ticket ID</th>
+                  <th>Category</th>
+                  <th>Priority</th>
+                  <th>Order ID</th>
+                  <th>Summary</th>
+                </tr>
+              </thead>
+              <tbody id="tickets-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="metrics-grid" id="log-metrics"></div>
+
+        <div class="card table-card">
+          <h3>Recent Audit &amp; Tool Events</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Level</th>
+                  <th>Event</th>
+                  <th>Thread</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="logs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>QuickBasket Karachi • Support Hours 9:00 AM – 11:00 PM Daily</span>
+    </footer>
+  </div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
