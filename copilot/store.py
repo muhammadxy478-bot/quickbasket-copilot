@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+import threading
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
@@ -41,7 +43,12 @@ def normalize_order_id(text: str) -> str | None:
 
 
 class Store:
-    def __init__(self, data_dir: str = "data", today: str | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: str = "data",
+        today: str | None = None,
+        db_path: str | None = None,
+    ) -> None:
         self.data_dir = Path(data_dir)
         with (self.data_dir / "orders.json").open("r", encoding="utf-8") as file:
             self._orders = json.load(file)
@@ -53,6 +60,76 @@ class Store:
         self._refunds: list[dict[str, Any]] = []
         self._ticket_counter = 0
         self._refund_counter = 0
+        self._db_lock = threading.RLock()
+        self._db: sqlite3.Connection | None = None
+        if db_path is not None:
+            if db_path != ":memory:":
+                Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+            self._db = sqlite3.connect(db_path, check_same_thread=False)
+            self._db.row_factory = sqlite3.Row
+            self._initialize_database()
+            self._refresh_persistent_data()
+
+    def _initialize_database(self) -> None:
+        if self._db is None:
+            return
+        with self._db_lock:
+            self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS store_tickets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    summary TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    order_id TEXT
+                )
+                """
+            )
+            self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS refunds (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id TEXT NOT NULL,
+                    sku TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    amount INTEGER NOT NULL,
+                    UNIQUE(order_id, sku)
+                )
+                """
+            )
+            self._db.commit()
+
+    def _refresh_persistent_data(self) -> None:
+        if self._db is None:
+            return
+        with self._db_lock:
+            self._tickets = [
+                {
+                    "ticket_id": f"T-{int(row['id']):04d}",
+                    "summary": str(row["summary"]),
+                    "category": str(row["category"]),
+                    "priority": str(row["priority"]),
+                    "order_id": row["order_id"],
+                }
+                for row in self._db.execute(
+                    "SELECT id, summary, category, priority, order_id "
+                    "FROM store_tickets ORDER BY id"
+                )
+            ]
+            self._refunds = [
+                {
+                    "refund_id": f"RF-{int(row['id']):04d}",
+                    "order_id": str(row["order_id"]),
+                    "sku": str(row["sku"]),
+                    "reason": str(row["reason"]),
+                    "amount": int(row["amount"]),
+                }
+                for row in self._db.execute(
+                    "SELECT id, order_id, sku, reason, amount FROM refunds ORDER BY id"
+                )
+            ]
+            self._ticket_counter = len(self._tickets)
+            self._refund_counter = len(self._refunds)
 
     def _find_order(self, order_id: str) -> dict[str, Any] | None:
         normalized = normalize_order_id(order_id)
@@ -225,11 +302,54 @@ class Store:
     def check_refund(
         self, order_id: str, sku: str, reason: str
     ) -> dict[str, Any]:
+        if self._db is not None:
+            self._refresh_persistent_data()
         return self._check_refund(order_id, sku, reason)
 
     def issue_refund(
         self, order_id: str, sku: str, reason: str
     ) -> dict[str, Any]:
+        if self._db is not None:
+            with self._db_lock:
+                try:
+                    self._db.execute("BEGIN IMMEDIATE")
+                    self._refresh_persistent_data()
+                    check = self._check_refund(order_id, sku, reason)
+                    if not check["eligible"]:
+                        self._db.rollback()
+                        return {"ok": False, "error": check["message"]}
+
+                    order = self._find_order(order_id)
+                    normalized_sku = str(sku).strip().upper()
+                    normalized_reason = self._normalize_reason(reason)
+                    cursor = self._db.execute(
+                        "INSERT INTO refunds (order_id, sku, reason, amount) "
+                        "VALUES (?, ?, ?, ?)",
+                        (
+                            str(order["order_id"]),
+                            normalized_sku,
+                            normalized_reason,
+                            int(check["amount"]),
+                        ),
+                    )
+                    self._db.commit()
+                    refund_id = f"RF-{int(cursor.lastrowid):04d}"
+                    self._refresh_persistent_data()
+                    return {
+                        "ok": True,
+                        "refund_id": refund_id,
+                        "amount": int(check["amount"]),
+                    }
+                except sqlite3.IntegrityError:
+                    self._db.rollback()
+                    return {
+                        "ok": False,
+                        "error": "This item line has already been refunded",
+                    }
+                except Exception:
+                    self._db.rollback()
+                    raise
+
         check = self._check_refund(order_id, sku, reason)
         if not check["eligible"]:
             return {"ok": False, "error": check["message"]}
@@ -273,6 +393,18 @@ class Store:
             if normalized_order_id is None or self._find_order(order_id) is None:
                 return {"ok": False, "error": "Order not found"}
 
+        if self._db is not None:
+            with self._db_lock:
+                cursor = self._db.execute(
+                    "INSERT INTO store_tickets "
+                    "(summary, category, priority, order_id) VALUES (?, ?, ?, ?)",
+                    (summary, category, priority, normalized_order_id),
+                )
+                self._db.commit()
+                ticket_id = f"T-{int(cursor.lastrowid):04d}"
+                self._refresh_persistent_data()
+                return {"ok": True, "ticket_id": ticket_id}
+
         self._ticket_counter += 1
         ticket_id = f"T-{self._ticket_counter:04d}"
         self._tickets.append({
@@ -285,7 +417,17 @@ class Store:
         return {"ok": True, "ticket_id": ticket_id}
 
     def list_tickets(self) -> list[dict[str, Any]]:
+        if self._db is not None:
+            self._refresh_persistent_data()
         return deepcopy(self._tickets)
 
     def list_refunds(self) -> list[dict[str, Any]]:
+        if self._db is not None:
+            self._refresh_persistent_data()
         return deepcopy(self._refunds)
+
+    def close(self) -> None:
+        if self._db is not None:
+            with self._db_lock:
+                self._db.close()
+                self._db = None

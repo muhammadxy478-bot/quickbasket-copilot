@@ -69,9 +69,10 @@ def _mask_message_content(content: Any) -> Any:
 class QuickBasketGuardrailMiddleware(AgentMiddleware):
     """Input, output, and combined block guardrails for QuickBasket."""
 
-    def __init__(self, store: Store, log_path: str) -> None:
+    def __init__(self, store: Store, log_path: str, desk: Any = None) -> None:
         self.store = store
         self.log_path = log_path
+        self.desk = desk
         self._blocked_counts: dict[str, int] = {}
         self._flagged_threads: set[str] = set()
 
@@ -85,27 +86,59 @@ class QuickBasketGuardrailMiddleware(AgentMiddleware):
             return str(state["thread_id"])
         return "default"
 
-    def _register_block(self, thread_key: str) -> None:
+    def _customer_id(self, request: ModelRequest) -> str | None:
+        context = getattr(request.runtime, "context", None)
+        if isinstance(context, dict):
+            customer_id = context.get("customer_id")
+        else:
+            customer_id = getattr(context, "customer_id", None)
+        return str(customer_id) if customer_id else None
+
+    def _register_block(self, thread_key: str, customer_id: str | None) -> None:
         count = self._blocked_counts.get(thread_key, 0) + 1
         self._blocked_counts[thread_key] = count
         if count >= 3 and thread_key not in self._flagged_threads:
             self._flagged_threads.add(thread_key)
-            ticket = self.store.create_ticket(
-                "Chat blocked 3 times",
-                "other",
-                "high",
-            )
+            if self.desk is not None and customer_id is not None:
+                from copilot.tickets import fallback_triage
+
+                triage = fallback_triage("Chat blocked 3 times", "chat_flagged")
+                ticket = self.desk.create(
+                    customer_id,
+                    "chat_flagged",
+                    triage.summary,
+                    category=triage.category,
+                    priority=triage.priority,
+                    chat_summary="Three messages were blocked by the chat guardrail.",
+                )
+            else:
+                ticket = self.store.create_ticket(
+                    "Chat blocked 3 times",
+                    "other",
+                    "high",
+                )
             if ticket.get("ok"):
+                if self.desk is not None and customer_id is not None:
+                    log_event(
+                        self.log_path,
+                        "ticket_created",
+                        ticket_id=ticket["ticket_id"],
+                        reason="chat_flagged",
+                        priority=ticket.get("priority", "high"),
+                        customer_id=customer_id,
+                    )
                 log_event(
                     self.log_path,
                     "chat_flagged",
                     level="WARNING",
                     thread_id=None if thread_key == "default" else thread_key,
                     ticket_id=ticket["ticket_id"],
+                    **({"customer_id": customer_id} if customer_id is not None else {}),
                 )
 
     def wrap_model_call(self, request: ModelRequest, handler):
         thread_key = self._thread_key(request)
+        customer_id = self._customer_id(request)
 
         messages = list(request.messages)
         human_text = ""
@@ -124,7 +157,7 @@ class QuickBasketGuardrailMiddleware(AgentMiddleware):
                 rule=block_reason,
                 text=human_text,
             )
-            self._register_block(thread_key)
+            self._register_block(thread_key, customer_id)
             return AIMessage(content=G3_REPLY)
 
         masked_messages = []
@@ -156,7 +189,7 @@ class QuickBasketGuardrailMiddleware(AgentMiddleware):
                         level="WARNING",
                         thread_id=None if thread_key == "default" else thread_key,
                     )
-                    self._register_block(thread_key)
+                    self._register_block(thread_key, customer_id)
                     rewritten.append(
                         message.model_copy(update={"content": G3_REPLY})
                     )

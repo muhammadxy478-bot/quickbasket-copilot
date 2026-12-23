@@ -89,6 +89,31 @@ def test_R2_unknown_order_returns_none(store):
     assert store.get_order("QB-9999") is None
 
 
+def test_X3_store_db_path_persists_phase1_tickets_and_refunds(tmp_path):
+    db_path = str(tmp_path / "store.db")
+    store = Store(today="2026-12-21", db_path=db_path)
+
+    ticket = store.create_ticket(
+        "Check my delivery",
+        "order_status",
+        "normal",
+        "QB-1001",
+    )
+    refund = store.issue_refund("QB-1001", "G-201", "damaged")
+    reopened = Store(today="2026-12-21", db_path=db_path)
+
+    assert ticket["ok"] is True
+    assert refund["ok"] is True
+    assert reopened.list_tickets() == [{
+        "ticket_id": ticket["ticket_id"],
+        "summary": "Check my delivery",
+        "category": "order_status",
+        "priority": "normal",
+        "order_id": "QB-1001",
+    }]
+    assert reopened.list_refunds()[0]["refund_id"] == refund["refund_id"]
+
+
 def test_R3_phone_is_never_returned_in_full(store):
     order = store.get_order("QB-1001")
     assert order["phone"] == "0300-*****67"
