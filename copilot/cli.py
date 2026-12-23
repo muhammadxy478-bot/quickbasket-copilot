@@ -8,7 +8,8 @@ from langgraph.types import Command
 from langgraph.checkpoint.memory import InMemorySaver
 
 from copilot.agent import build_agent
-from copilot.config import get_model
+from copilot.config import get_embeddings, get_model, get_vector_client
+from copilot.knowledge import build_index
 from copilot.logs import log_event, summarize_logs
 from copilot.store import Store
 
@@ -132,6 +133,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m copilot.cli")
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("chat")
+    subparsers.add_parser("rebuild-index")
 
     logs_parser = subparsers.add_parser("logs")
     logs_parser.add_argument("--last", type=int, default=None)
@@ -141,6 +143,17 @@ def main() -> None:
 
     if args.command == "chat":
         chat()
+    elif args.command == "rebuild-index":
+        import os
+
+        client = get_vector_client()
+        result = build_index(
+            client,
+            get_embeddings(),
+            collection=os.getenv("QDRANT_COLLECTION", "quickbasket_help"),
+        )
+        print(f"Pages: {result['pages']}")
+        print(f"Chunks: {result['chunks']}")
     elif args.command == "logs":
         log_path = "logs/copilot.jsonl"
         _print_summary(log_path)
