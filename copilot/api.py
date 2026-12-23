@@ -24,52 +24,7 @@ from copilot.customer_agent import (
 )
 from copilot.logs import log_event
 from copilot.store import Store
-
-
-_SAFETY_TERMS = (
-    "suicide",
-    "kill myself",
-    "hurt myself",
-    "self harm",
-    "self-harm",
-    "attack",
-    "weapon",
-)
-_LEGAL_TERMS = (
-    "lawyer",
-    "legal",
-    "police",
-    "court",
-    "sue",
-)
-_HUMAN_TERMS = (
-    "human",
-    "person",
-    "staff",
-    "agent",
-    "representative",
-)
-
-
-def detect_handover(text: str) -> str | None:
-    lowered = str(text).lower()
-    if any(term in lowered for term in _SAFETY_TERMS):
-        return "safety"
-    if any(term in lowered for term in _LEGAL_TERMS):
-        return "legal"
-    if any(
-        phrase in lowered
-        for phrase in (
-            "talk to a",
-            "speak to a",
-            "talk with a",
-            "speak with a",
-            "real person",
-            "human agent",
-        )
-    ) or any(term == lowered.strip() for term in _HUMAN_TERMS):
-        return "asked_for_human"
-    return None
+from copilot.tickets import TicketDesk, detect_handover, fallback_triage, triage_message
 
 
 class _UnavailableSearch:
@@ -79,65 +34,6 @@ class _UnavailableSearch:
             "results": [],
             "error": "Help search is unavailable.",
         }
-
-
-class _FallbackDesk:
-    def __init__(self, store: Store) -> None:
-        self.store = store
-        self._tickets: dict[str, dict[str, Any]] = {}
-
-    def create(
-        self,
-        customer_id: str,
-        reason: str,
-        summary: str,
-        category: str = "other",
-        priority: str | None = None,
-        order_id: str | None = None,
-        chat_summary: str = "",
-        refund: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        normalized_priority = priority or ("urgent" if reason in {"safety", "legal"} else "normal")
-        result = self.store.create_ticket(
-            summary,
-            "other",
-            normalized_priority,
-            order_id,
-        )
-        if not result.get("ok"):
-            return result
-        ticket_id = result["ticket_id"]
-        ticket = {
-            "ticket_id": ticket_id,
-            "status": "open",
-            "summary": summary,
-            "order_id": order_id,
-            "staff_reply": None,
-            "customer_id": customer_id,
-            "reason": reason,
-            "priority": normalized_priority,
-        }
-        self._tickets[ticket_id] = ticket
-        return {
-            "ok": True,
-            "ticket_id": ticket_id,
-            "status": "open",
-            "existing": False,
-            "priority": normalized_priority,
-        }
-
-    def for_customer(self, customer_id: str) -> list[dict[str, Any]]:
-        return [
-            {
-                "ticket_id": ticket["ticket_id"],
-                "status": ticket["status"],
-                "summary": ticket["summary"],
-                "order_id": ticket["order_id"],
-                "staff_reply": ticket["staff_reply"],
-            }
-            for ticket in self._tickets.values()
-            if ticket["customer_id"] == customer_id
-        ]
 
 
 def _authorization_customer(
@@ -190,13 +86,11 @@ def create_app(
         allow_headers=["*"],
     )
 
+    db_path = os.getenv("DB_PATH", "db/quickbasket.db").strip() or "db/quickbasket.db"
     if store is None:
-        try:
-            store = Store(today=os.getenv("STORE_TODAY") or None)
-        except Exception:
-            store = Store(today="2026-12-21")
+        store = Store(today=os.getenv("STORE_TODAY") or None, db_path=db_path)
     if desk is None:
-        desk = _FallbackDesk(store)
+        desk = TicketDesk(db_path)
     if customers is None:
         customers = load_customers()
     if search is None:
@@ -240,6 +134,9 @@ def create_app(
     app.state.login_attempts = login_attempts
     app.state.login_locks = login_locks
     app.state.chat_windows = chat_windows
+    app.state.store = store
+    app.state.ticket_desk = desk
+    app.state.customer_agent = agent
 
     def protected_customer(authorization: str | None) -> str:
         customer_id = _authorization_customer(authorization, sessions)
@@ -370,24 +267,45 @@ def create_app(
 
         handover_reason = detect_handover(message)
         handover_ticket: dict[str, str] | None = None
-        ticket_created = False
 
         if handover_reason is not None:
             try:
+                try:
+                    triage = triage_message(message, model)
+                except Exception as exc:
+                    log_event(
+                        log_path,
+                        "error",
+                        level="ERROR",
+                        where="ticket_triage",
+                        error=exc.__class__.__name__,
+                        customer_id=customer_id,
+                    )
+                    triage = fallback_triage(message, handover_reason)
+
+                customer_orders = {
+                    str(order_id).strip().upper()
+                    for order_id in customers.get(customer_id, {}).get("order_ids", [])
+                }
+                order_id = (
+                    triage.order_id
+                    if triage.order_id in customer_orders
+                    else None
+                )
                 ticket_result = desk.create(
                     customer_id,
                     handover_reason,
-                    message,
-                    category="other",
-                    priority=None,
-                    order_id=None,
+                    triage.summary,
+                    category=triage.category,
+                    priority=triage.priority,
+                    order_id=order_id,
+                    chat_summary=message,
                 )
                 if ticket_result.get("ok"):
                     handover_ticket = {
                         "ticket_id": str(ticket_result["ticket_id"]),
                         "status": str(ticket_result.get("status", "open")),
                     }
-                    ticket_created = True
                     log_event(
                         log_path,
                         "escalated",
@@ -395,15 +313,41 @@ def create_app(
                         reason=handover_reason,
                         ticket_id=handover_ticket["ticket_id"],
                     )
+                    if ticket_result.get("existing"):
+                        log_event(
+                            log_path,
+                            "ticket_updated",
+                            customer_id=customer_id,
+                            ticket_id=handover_ticket["ticket_id"],
+                            status=handover_ticket["status"],
+                        )
+                    else:
+                        log_event(
+                            log_path,
+                            "ticket_created",
+                            customer_id=customer_id,
+                            ticket_id=handover_ticket["ticket_id"],
+                            reason=handover_reason,
+                            priority=ticket_result.get("priority", "normal"),
+                        )
+                else:
                     log_event(
                         log_path,
-                        "ticket_created",
+                        "error",
+                        level="ERROR",
+                        where="ticket_create",
+                        error="TicketCreateError",
                         customer_id=customer_id,
-                        ticket_id=handover_ticket["ticket_id"],
-                        reason=handover_reason,
-                        priority=ticket_result.get("priority", "normal"),
                     )
-            except Exception:
+            except Exception as exc:
+                log_event(
+                    log_path,
+                    "error",
+                    level="ERROR",
+                    where="ticket_create",
+                    error=exc.__class__.__name__,
+                    customer_id=customer_id,
+                )
                 handover_ticket = None
 
         try:

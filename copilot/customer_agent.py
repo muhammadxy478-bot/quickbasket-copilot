@@ -20,11 +20,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from copilot.agent import QuickBasketGuardrailMiddleware
 from copilot.logs import log_event
-
-try:
-    from copilot.tickets import triage_message
-except ImportError:
-    triage_message = None
+from copilot.tickets import (
+    detect_handover,
+    fallback_triage,
+    triage_message,
+)
 
 
 @dataclass
@@ -311,27 +311,53 @@ def build_customer_agent(
                         "amount": paid["amount"],
                     }
                 return {"result": "refused", "message": paid.get("error", "Refund not eligible")}
-            ticket_result = None
+
             refund = {"sku": sku, "amount": amount, "refund_reason": reason}
+            ticket_summary = f"Refund review for order {normalized}"
+            try:
+                triage = triage_message(ticket_summary, model)
+            except Exception as exc:
+                log_event(
+                    log_path,
+                    "error",
+                    level="ERROR",
+                    where="ticket_triage",
+                    error=exc.__class__.__name__,
+                    customer_id=customer_id,
+                )
+                triage = fallback_triage(ticket_summary, "refund_review")
+
+            ticket_result = None
             if desk is not None and hasattr(desk, "create"):
                 ticket_result = desk.create(
                     customer_id,
                     "refund_review",
-                    f"Refund review for {normalized}",
+                    triage.summary,
                     category="refund",
-                    priority=None,
+                    priority=triage.priority,
                     order_id=normalized,
+                    chat_summary=f"Refund request for {normalized}, SKU {sku}, reason {reason}.",
                     refund=refund,
-                )
-            elif hasattr(store, "create_ticket"):
-                ticket_result = store.create_ticket(
-                    f"Refund review for {normalized}",
-                    "refund",
-                    "high",
-                    normalized,
                 )
             if ticket_result and ticket_result.get("ok"):
                 status = ticket_result.get("status", "open")
+                if ticket_result.get("existing"):
+                    log_event(
+                        log_path,
+                        "ticket_updated",
+                        ticket_id=ticket_result["ticket_id"],
+                        status=status,
+                        customer_id=customer_id,
+                    )
+                else:
+                    log_event(
+                        log_path,
+                        "ticket_created",
+                        ticket_id=ticket_result["ticket_id"],
+                        reason="refund_review",
+                        priority=ticket_result.get("priority", triage.priority),
+                        customer_id=customer_id,
+                    )
                 log_event(
                     log_path,
                     "refund_ticket",
@@ -366,38 +392,58 @@ def build_customer_agent(
         if reason not in allowed_reasons:
             reason = "not_found"
         try:
-            if triage_message is not None:
-                triage = triage_message(summary, model)
-                triage_reason = getattr(triage, "needs_human", False)
-                if triage_reason:
-                    reason = "asked_for_human"
-        except Exception:
-            pass
+            triage = triage_message(summary, model)
+        except Exception as exc:
+            log_event(
+                log_path,
+                "error",
+                level="ERROR",
+                where="ticket_triage",
+                error=exc.__class__.__name__,
+                customer_id=customer_id,
+            )
+            triage = fallback_triage(summary, reason)
+
+        detected_reason = detect_handover(summary)
+        if detected_reason in {"safety", "legal"}:
+            reason = detected_reason
+        elif detected_reason == "asked_for_human" and reason == "not_found":
+            reason = detected_reason
+        elif triage.needs_human and reason == "not_found":
+            reason = "asked_for_human"
+
         normalized_order_id = None
-        if order_id:
-            candidate = _normalize_order_id(store, order_id)
-            owned = _owned_order_ids(customers, customer_id)
-            if candidate in owned:
-                normalized_order_id = candidate
+        owned = _owned_order_ids(customers, customer_id)
+        for candidate_source in (order_id, triage.order_id):
+            if candidate_source:
+                candidate = _normalize_order_id(store, candidate_source)
+                if candidate in owned:
+                    normalized_order_id = candidate
+                    break
+
         def call() -> dict[str, Any]:
             if desk is not None and hasattr(desk, "create"):
                 result = desk.create(
                     customer_id,
                     reason,
-                    summary,
-                    category="other",
-                    priority=None,
+                    triage.summary,
+                    category=triage.category,
+                    priority=triage.priority,
                     order_id=normalized_order_id,
+                    chat_summary=summary,
                 )
                 if result.get("ok"):
-                    log_event(
-                        log_path,
-                        "ticket_created",
-                        ticket_id=result["ticket_id"],
-                        reason=reason,
-                        priority=result.get("priority", "normal"),
-                        customer_id=customer_id,
-                    )
+                    event = "ticket_updated" if result.get("existing") else "ticket_created"
+                    fields = {
+                        "ticket_id": result["ticket_id"],
+                        "customer_id": customer_id,
+                    }
+                    if event == "ticket_updated":
+                        fields["status"] = result.get("status", "open")
+                    else:
+                        fields["reason"] = reason
+                        fields["priority"] = result.get("priority", triage.priority)
+                    log_event(log_path, event, **fields)
                 return result
             if hasattr(store, "create_ticket"):
                 return store.create_ticket(
@@ -440,7 +486,7 @@ def build_customer_agent(
         checkpointer = InMemorySaver()
 
     middleware = [
-        QuickBasketGuardrailMiddleware(store, log_path),
+        QuickBasketGuardrailMiddleware(store, log_path, desk=desk),
         PIIMiddleware("email", strategy="redact", apply_to_input=True, apply_to_output=True, apply_to_tool_results=True),
         PIIMiddleware("credit_card", strategy="mask", apply_to_input=True, apply_to_output=True, apply_to_tool_results=True),
         ModelCallLimitMiddleware(run_limit=8, exit_behavior="end"),

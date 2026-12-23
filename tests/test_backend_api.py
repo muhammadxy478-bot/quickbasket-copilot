@@ -12,6 +12,7 @@ from backend.service import CopilotService
 from copilot.api import create_app as create_customer_app
 from copilot.customer_agent import load_customers
 from copilot.store import Store
+from copilot.tickets import TicketDesk, TicketTriage
 from tests.fakes import FakeChatModel
 
 
@@ -313,13 +314,20 @@ class Feature5FakeDesk:
         ]
 
 
-def _customer_app(tmp_path: Path, max_messages: int = 20):
+def _customer_app(
+    tmp_path: Path,
+    max_messages: int = 20,
+    *,
+    model=None,
+    store=None,
+    desk=None,
+):
     log_path = str(tmp_path / "feature5.jsonl")
-    model = FakeChatModel(replies=["QuickBasket can help."])
+    model = model or FakeChatModel(replies=["QuickBasket can help."])
     return TestClient(create_customer_app(
         model=model,
-        store=Store(today="2026-12-21"),
-        desk=Feature5FakeDesk(),
+        store=store or Store(today="2026-12-21"),
+        desk=desk or Feature5FakeDesk(),
         search=Feature5FakeSearch(),
         customers=load_customers(),
         log_path=log_path,
@@ -601,4 +609,124 @@ def test_A12_logs_include_customer_id_and_no_tokens(tmp_path: Path):
     assert any(line.get("customer_id") == "C-101" for line in lines)
     assert token not in log_text
     assert "api_key" not in log_text
+
+
+def test_T9_api_handover_reuses_ticket_and_keeps_customer_projection_private(
+    tmp_path: Path,
+):
+    db_path = str(tmp_path / "handover.db")
+    desk = TicketDesk(db_path)
+    store = Store(today="2026-12-21", db_path=db_path)
+    triage = TicketTriage(
+        category="complaint",
+        priority="normal",
+        language="english",
+        order_id=None,
+        summary="Customer requests a person",
+        needs_human=True,
+    )
+    model = FakeChatModel(
+        replies=["I will pass this to our team.", "I will pass this to our team."],
+        structured_replies=[triage, triage],
+    )
+    client = _customer_app(
+        tmp_path,
+        model=model,
+        store=store,
+        desk=desk,
+    )
+    login = client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    ).json()
+    headers = {"Authorization": f"Bearer {login['token']}"}
+
+    first = client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "handover-a", "message": "I want to talk to a person"},
+    )
+    second = client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "handover-b", "message": "I want to talk to a person"},
+    )
+    tickets = client.get("/api/tickets", headers=headers)
+
+    assert first.status_code == 200
+    assert first.json()["ticket"]["ticket_id"] == second.json()["ticket"]["ticket_id"]
+    assert first.json()["reply"].endswith("Our team replies within 24 hours.")
+    assert "Ticket T-0001 is open." in first.json()["reply"]
+    assert tickets.json()["tickets"] == [{
+        "ticket_id": "T-0001",
+        "status": "open",
+        "summary": "Customer requests a person",
+        "order_id": None,
+        "staff_reply": None,
+    }]
+    assert "internal_note" not in tickets.text
+
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "feature5.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert any(
+        event["event"] == "escalated"
+        and event["reason"] == "asked_for_human"
+        and event["customer_id"] == "C-101"
+        for event in events
+    )
+    assert any(
+        event["event"] == "ticket_created"
+        and event["customer_id"] == "C-101"
+        for event in events
+    )
+    assert any(
+        event["event"] == "ticket_updated"
+        and event["ticket_id"] == "T-0001"
+        for event in events
+    )
+    assert login["token"] not in (tmp_path / "feature5.jsonl").read_text(encoding="utf-8")
+
+
+def test_T13_customer_api_does_not_expose_staff_ticket_actions(tmp_path: Path):
+    client = _customer_app(tmp_path)
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert "/api/tickets" in paths
+    assert not any(
+        "approve" in path or "status" in path or "staff" in path
+        for path in paths
+    )
+
+
+def test_T1_default_api_uses_configured_persistent_database(
+    tmp_path: Path,
+    monkeypatch,
+):
+    from copilot.api import create_app
+
+    db_path = str(tmp_path / "configured.db")
+    monkeypatch.setenv("DB_PATH", db_path)
+    app_client = TestClient(create_app(
+        model=FakeChatModel(replies=["I have logged this for the team."]),
+        customers=load_customers(),
+        log_path=str(tmp_path / "default-api.jsonl"),
+    ))
+    login = app_client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    ).json()
+    response = app_client.post(
+        "/api/chat",
+        headers={"Authorization": f"Bearer {login['token']}"},
+        json={"chat_id": "persistent", "message": "I need a human"},
+    )
+
+    reopened = TicketDesk(db_path)
+    try:
+        assert response.status_code == 200
+        assert reopened.for_customer("C-101")
+    finally:
+        reopened.close()
 
