@@ -4,6 +4,7 @@ import os
 import secrets
 import time
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 from fastapi import (
@@ -14,7 +15,9 @@ from fastapi import (
     Security,
 )
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 
 from copilot.customer_agent import (
     build_customer_agent,
@@ -32,8 +35,34 @@ class _UnavailableSearch:
         return {
             "found": False,
             "results": [],
-            "error": "Help search is unavailable.",
+            "error": (
+                "Help search is unavailable. Check backend configuration "
+                "and the help index."
+            ),
         }
+
+
+def _build_default_search() -> Any:
+    from copilot.config import get_embeddings, get_vector_client
+    from copilot.knowledge import HelpSearch
+
+    try:
+        min_score = float(os.getenv("MIN_SCORE", "0.6").strip())
+    except ValueError as exc:
+        raise RuntimeError("MIN_SCORE must be a number") from exc
+
+    collection = os.getenv("QDRANT_COLLECTION", "quickbasket_help").strip()
+    if not collection:
+        collection = "quickbasket_help"
+
+    embeddings = get_embeddings()
+    client = get_vector_client()
+    return HelpSearch(
+        client,
+        embeddings,
+        collection=collection,
+        min_score=min_score,
+    )
 
 
 def _authorization_customer(
@@ -65,6 +94,12 @@ def create_app(
         title="QuickBasket Customer Assistant",
         version="2.0.0",
     )
+    web_directory = Path(__file__).resolve().parent.parent / "web"
+    app.mount(
+        "/web",
+        StaticFiles(directory=str(web_directory)),
+        name="customer_web",
+    )
     bearer_security = HTTPBearer(
         auto_error=False,
         bearerFormat="JWT",
@@ -93,8 +128,13 @@ def create_app(
         desk = TicketDesk(db_path)
     if customers is None:
         customers = load_customers()
+    search_initialization_error: str | None = None
     if search is None:
-        search = _UnavailableSearch()
+        try:
+            search = _build_default_search()
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            search_initialization_error = exc.__class__.__name__
+            search = _UnavailableSearch()
 
     if model is None:
         try:
@@ -136,7 +176,13 @@ def create_app(
     app.state.chat_windows = chat_windows
     app.state.store = store
     app.state.ticket_desk = desk
+    app.state.help_search = search
+    app.state.search_initialization_error = search_initialization_error
     app.state.customer_agent = agent
+
+    @app.get("/", include_in_schema=False)
+    def customer_web() -> FileResponse:
+        return FileResponse(web_directory / "index.html")
 
     def protected_customer(authorization: str | None) -> str:
         customer_id = _authorization_customer(authorization, sessions)
