@@ -464,6 +464,35 @@ def test_A10_missing_malformed_and_invalid_tokens_return_401(tmp_path: Path):
     assert invalid_tickets.status_code == 401
 
 
+def test_A10_swagger_exposes_http_bearer_and_header_behavior_is_preserved(tmp_path: Path):
+    client = _customer_app(tmp_path)
+    schema = client.get("/openapi.json").json()
+
+    assert schema["components"]["securitySchemes"]["HTTPBearer"]["type"] == "http"
+    assert schema["components"]["securitySchemes"]["HTTPBearer"]["scheme"] == "bearer"
+
+    login = client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    ).json()
+    headers = {"Authorization": f"Bearer {login['token']}"}
+
+    chat = client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "bearer-test", "message": "Hello"},
+    )
+    logout = client.post("/api/logout", headers=headers)
+
+    assert chat.status_code == 200
+    assert logout.status_code == 200
+    assert client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "bearer-test", "message": "Hello"},
+    ).status_code == 401
+
+
 def test_A10_cors_allows_configured_origin_and_rejects_other_origin(tmp_path: Path):
     client = _customer_app(tmp_path)
 

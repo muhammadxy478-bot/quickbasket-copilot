@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage
 
 from copilot.customer_agent import (
     CUSTOMER_TOOL_NAMES,
@@ -288,6 +289,22 @@ def test_A11_search_tool_failure_is_apologetic_and_safe(tmp_path: Path) -> None:
     assert "ticket" in result["reply"]
     assert "secret" not in result["reply"]
     assert "secret" not in json.dumps(result)
+
+
+def test_A12_gemini_content_blocks_return_plain_text_only() -> None:
+    from copilot.customer_agent import _plain_ai_text
+
+    content = [{
+        "type": "text",
+        "text": "Your QuickBasket order is out for delivery.",
+        "extras": {"signature": "secret-signature-material"},
+    }]
+
+    reply = _plain_ai_text(content)
+
+    assert reply == "Your QuickBasket order is out for delivery."
+    assert "signature" not in reply
+    assert "secret-signature-material" not in reply
 
 
 def test_A11_ticket_creation_failure_returns_no_fake_ticket(tmp_path: Path) -> None:

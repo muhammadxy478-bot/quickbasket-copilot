@@ -6,8 +6,15 @@ import time
 from collections import defaultdict
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import (
+    FastAPI,
+    Header,
+    HTTPException,
+    Request,
+    Security,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from copilot.customer_agent import (
     build_customer_agent,
@@ -162,6 +169,11 @@ def create_app(
         title="QuickBasket Customer Assistant",
         version="2.0.0",
     )
+    bearer_security = HTTPBearer(
+        auto_error=False,
+        bearerFormat="JWT",
+        description="Enter the session token returned by POST /api/login.",
+    )
 
     origin = (
         frontend_origin
@@ -235,6 +247,16 @@ def create_app(
             raise HTTPException(status_code=401, detail="Unauthorized")
         return customer_id
 
+    def effective_authorization(
+        authorization: str | None,
+        credentials: HTTPAuthorizationCredentials | None,
+    ) -> str | None:
+        if authorization:
+            return authorization
+        if credentials is not None:
+            return f"Bearer {credentials.credentials}"
+        return None
+
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -297,8 +319,12 @@ def create_app(
     @app.post("/api/logout")
     def logout(
         authorization: str | None = Header(default=None),
+        credentials: HTTPAuthorizationCredentials | None = Security(bearer_security),
     ) -> dict[str, bool]:
+        authorization = effective_authorization(authorization, credentials)
         customer_id = protected_customer(authorization)
+        if authorization is None:
+            raise HTTPException(status_code=401, detail="Unauthorized")
         parts = authorization.strip().split(None, 1)
         token = parts[1].strip()
         sessions.pop(token, None)
@@ -308,7 +334,9 @@ def create_app(
     def chat(
         payload: dict[str, Any],
         authorization: str | None = Header(default=None),
+        credentials: HTTPAuthorizationCredentials | None = Security(bearer_security),
     ) -> dict[str, Any]:
+        authorization = effective_authorization(authorization, credentials)
         customer_id = protected_customer(authorization)
         chat_id = str(payload.get("chat_id", "")).strip()
         message = str(payload.get("message", "")).strip()
@@ -429,7 +457,9 @@ def create_app(
     @app.get("/api/tickets")
     def tickets(
         authorization: str | None = Header(default=None),
+        credentials: HTTPAuthorizationCredentials | None = Security(bearer_security),
     ) -> dict[str, list[dict[str, Any]]]:
+        authorization = effective_authorization(authorization, credentials)
         customer_id = protected_customer(authorization)
         try:
             rows = desk.for_customer(customer_id)

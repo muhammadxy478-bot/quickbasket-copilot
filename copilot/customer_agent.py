@@ -73,6 +73,20 @@ def _tool_result(result: Any) -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
+def _plain_ai_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(str(item["text"]))
+        return "\n".join(parts)
+    return str(content)
+
+
 def _owned_order_ids(customers: dict[str, dict[str, Any]], customer_id: str) -> set[str]:
     customer = customers.get(customer_id, {})
     return {
@@ -470,7 +484,7 @@ def chat_once(
     reply = ""
     for item in reversed(messages):
         if isinstance(item, AIMessage) and not getattr(item, "tool_calls", None):
-            reply = str(item.content)
+            reply = _plain_ai_text(item.content)
             break
 
     sources: list[str] = []
