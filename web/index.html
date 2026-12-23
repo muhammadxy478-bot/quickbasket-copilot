@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f8f6">
+    <title>QuickBasket Customer Support</title>
+    <link rel="stylesheet" href="/web/styles.css">
+    <script src="/web/app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="site-header">
+        <a class="brand" href="/" aria-label="QuickBasket customer support home">
+          <span class="brand-mark" aria-hidden="true">Q</span>
+          <span>
+            <strong>QuickBasket</strong>
+            <small>Customer Support</small>
+          </span>
+        </a>
+        <div id="signed-in-controls" class="header-controls" hidden>
+          <span id="customer-greeting" class="customer-greeting"></span>
+          <button id="tickets-button" class="button button-quiet" type="button">My tickets</button>
+          <button id="logout-button" class="button button-quiet" type="button">Log out</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="login-view" class="panel login-panel" aria-labelledby="login-title">
+          <div class="eyebrow">Here for you, every day</div>
+          <h1 id="login-title">How can we help?</h1>
+          <p class="intro">Sign in with your QuickBasket customer ID and the last four digits of your phone number.</p>
+          <form id="login-form" class="form-stack">
+            <label for="customer-id">Customer ID</label>
+            <input id="customer-id" name="customer_id" type="text" autocomplete="username" placeholder="For example, C-101" required>
+
+            <label for="phone-digits">Last four phone digits</label>
+            <input id="phone-digits" name="last4" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4}" maxlength="4" placeholder="0000" required>
+
+            <p id="login-message" class="notice" role="alert" hidden></p>
+            <button id="login-button" class="button button-primary button-wide" type="submit">Continue to chat</button>
+          </form>
+          <p class="privacy-note">Your sign-in is used only to access your QuickBasket support session.</p>
+        </section>
+
+        <section id="chat-view" class="panel chat-panel" aria-label="QuickBasket support chat" hidden>
+          <div class="chat-heading">
+            <div>
+              <div class="eyebrow">QuickBasket Support</div>
+              <h1>How can we help today?</h1>
+            </div>
+            <div class="chat-actions">
+              <button id="new-chat-button" class="button button-quiet" type="button">New chat</button>
+              <button id="talk-button" class="button button-outline" type="button">Talk to a person</button>
+            </div>
+          </div>
+
+          <div id="conversation" class="conversation" role="log" aria-live="polite" aria-relevant="additions">
+          </div>
+          <p id="typing-indicator" class="typing-indicator" role="status" hidden>
+            <span class="typing-dots" aria-hidden="true"></span>Typing...
+          </p>
+          <p id="chat-message" class="notice" role="alert" hidden></p>
+
+          <form id="chat-form" class="chat-form">
+            <label class="visually-hidden" for="chat-input">Your message</label>
+            <textarea id="chat-input" name="message" rows="2" maxlength="1000" placeholder="Write your message..." required></textarea>
+            <button id="send-button" class="button button-primary send-button" type="submit">Send</button>
+          </form>
+          <p class="chat-footnote">Please do not share passwords, card numbers, or PINs in chat.</p>
+        </section>
+
+        <section id="tickets-view" class="panel tickets-panel" aria-labelledby="tickets-title" hidden>
+          <div class="tickets-heading">
+            <div>
+              <div class="eyebrow">Your support history</div>
+              <h1 id="tickets-title">My tickets</h1>
+            </div>
+            <div class="chat-actions">
+              <button id="refresh-tickets-button" class="button button-quiet" type="button">Refresh</button>
+              <button id="back-to-chat-button" class="button button-outline" type="button">Back to chat</button>
+            </div>
+          </div>
+          <p id="tickets-message" class="notice" role="alert" hidden></p>
+          <div id="ticket-list" class="ticket-list" aria-live="polite"></div>
+        </section>
+      </main>
+
+      <footer class="site-footer">QuickBasket Support · Your orders, your information, your support.</footer>
+    </div>
+  </body>
+</html>
