@@ -78,6 +78,10 @@ class QuickBasketGuardrailMiddleware(AgentMiddleware):
 
     def _thread_key(self, request: ModelRequest) -> str:
         runtime = request.runtime
+        execution_info = getattr(runtime, "execution_info", None)
+        thread_id = getattr(execution_info, "thread_id", None)
+        if thread_id:
+            return str(thread_id)
         context = getattr(runtime, "context", None)
         if isinstance(context, dict) and context.get("thread_id"):
             return str(context["thread_id"])

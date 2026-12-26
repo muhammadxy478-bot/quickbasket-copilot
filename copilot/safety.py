@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 
+from copilot.config import _api_secrets
+
 
 CNIC_PATTERN = re.compile(r"(?<!\d)\d{5}-\d{7}-\d(?!\d)")
 CARD_PATTERN = re.compile(
@@ -49,6 +51,16 @@ def mask_pii(text: str) -> str:
     if text is None:
         return ""
     value = str(text)
+    api_keys = sorted(_api_secrets(), key=len, reverse=True)
+    for api_key in api_keys:
+        value = value.replace(api_key, "[API_KEY]")
+    value = re.sub(r"\[REDACTED_EMAIL\]", "[EMAIL]", value, flags=re.IGNORECASE)
+    value = re.sub(
+        r"\[(?:REDACTED|MASKED)_CREDIT_CARD\]",
+        "[CARD]",
+        value,
+        flags=re.IGNORECASE,
+    )
     value = CNIC_PATTERN.sub("[CNIC]", value)
     value = CARD_PATTERN.sub("[CARD]", value)
     value = EMAIL_PATTERN.sub("[EMAIL]", value)

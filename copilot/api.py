@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import threading
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -40,6 +41,10 @@ class _UnavailableSearch:
                 "and the help index."
             ),
         }
+
+
+def _monotonic() -> float:
+    return time.monotonic()
 
 
 def _build_default_search() -> Any:
@@ -162,18 +167,24 @@ def create_app(
     login_attempts: dict[str, list[float]] = defaultdict(list)
     login_locks: dict[str, float] = {}
     chat_windows: dict[str, list[float]] = defaultdict(list)
+    guardrail_lock = threading.Lock()
     message_limit = max_messages
     if message_limit is None:
         try:
             message_limit = int(os.getenv("MAX_MESSAGES_PER_10_MIN", "20").strip())
-        except ValueError:
-            message_limit = 20
-    message_limit = max(1, message_limit)
+        except ValueError as exc:
+            raise RuntimeError(
+                "MAX_MESSAGES_PER_10_MIN must be a positive integer"
+            ) from exc
+    if message_limit <= 0:
+        raise RuntimeError("MAX_MESSAGES_PER_10_MIN must be a positive integer")
+    message_limit = min(20, message_limit)
 
     app.state.sessions = sessions
     app.state.login_attempts = login_attempts
     app.state.login_locks = login_locks
     app.state.chat_windows = chat_windows
+    app.state.guardrail_lock = guardrail_lock
     app.state.store = store
     app.state.ticket_desk = desk
     app.state.help_search = search
@@ -209,9 +220,33 @@ def create_app(
         customer_id = str(payload.get("customer_id", "")).strip()
         last4 = str(payload.get("last4", "")).strip()
 
-        now = time.monotonic()
-        locked_until = login_locks.get(customer_id, 0)
-        if locked_until > now:
+        with guardrail_lock:
+            now = _monotonic()
+            locked_until = login_locks.get(customer_id, 0)
+            is_locked = locked_until > now
+            if locked_until and not is_locked:
+                login_locks.pop(customer_id, None)
+                login_attempts.pop(customer_id, None)
+
+            valid_login = False
+            token: str | None = None
+            customer: dict[str, Any] | None = None
+            if not is_locked:
+                valid_login = check_login(customers, customer_id, last4)
+                if valid_login:
+                    customer = customers[customer_id]
+                    token = secrets.token_urlsafe(32)
+                    sessions[token] = customer_id
+                    login_attempts.pop(customer_id, None)
+                else:
+                    attempts = login_attempts[customer_id]
+                    attempts.append(now)
+                    cutoff = now - 10 * 60
+                    attempts[:] = [attempt for attempt in attempts if attempt > cutoff]
+                    if len(attempts) >= 5:
+                        login_locks[customer_id] = now + 10 * 60
+
+        if is_locked:
             log_event(
                 log_path,
                 "login",
@@ -220,17 +255,7 @@ def create_app(
                 ok=False,
             )
             raise HTTPException(status_code=429, detail="Too many login attempts")
-        if locked_until and locked_until <= now:
-            login_locks.pop(customer_id, None)
-            login_attempts.pop(customer_id, None)
-
-        if not check_login(customers, customer_id, last4):
-            attempts = login_attempts[customer_id]
-            attempts.append(now)
-            cutoff = now - 15 * 60
-            attempts[:] = [attempt for attempt in attempts if attempt >= cutoff]
-            if len(attempts) >= 5:
-                login_locks[customer_id] = now + 15 * 60
+        if not valid_login:
             log_event(
                 log_path,
                 "login",
@@ -243,10 +268,7 @@ def create_app(
                 detail="Wrong customer ID or digits.",
             )
 
-        customer = customers[customer_id]
-        token = secrets.token_urlsafe(32)
-        sessions[token] = customer_id
-        login_attempts.pop(customer_id, None)
+        assert token is not None and customer is not None
         log_event(
             log_path,
             "login",
@@ -289,19 +311,29 @@ def create_app(
                 detail="chat_id and message are required",
             )
 
-        now = time.monotonic()
-        window = chat_windows[customer_id]
-        cutoff = now - 10 * 60
-        window[:] = [timestamp for timestamp in window if timestamp >= cutoff]
-        if len(window) >= message_limit:
+        with guardrail_lock:
+            now = _monotonic()
+            window = chat_windows[customer_id]
+            cutoff = now - 10 * 60
+            window[:] = [timestamp for timestamp in window if timestamp > cutoff]
+            rate_limited = len(window) >= message_limit
+            if not rate_limited:
+                window.append(now)
+
+        if rate_limited:
             log_event(
                 log_path,
                 "rate_limited",
                 level="WARNING",
                 customer_id=customer_id,
             )
-            raise HTTPException(status_code=429, detail="Too many requests")
-        window.append(now)
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    "You have sent too many messages. "
+                    "Please wait a few minutes before trying again."
+                ),
+            )
 
         log_event(
             log_path,
