@@ -50,6 +50,7 @@ def test_settings_are_read_from_environment(monkeypatch) -> None:
     assert store_today() == "2026-12-21"
     model = get_model()
     assert model.model == "test-model"
+    assert model.max_retries == 5
 
 
 def test_missing_api_key_stops_with_clear_message(monkeypatch) -> None:

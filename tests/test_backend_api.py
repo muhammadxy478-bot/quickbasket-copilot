@@ -555,6 +555,188 @@ def test_A10_chat_is_rate_limited_per_customer(tmp_path: Path):
     assert third.status_code == 429
 
 
+def test_G15_twenty_messages_are_allowed_and_next_is_blocked_before_agent(
+    tmp_path: Path,
+):
+    model = FakeChatModel(replies=["QuickBasket can help."] * 21)
+    client = _customer_app(tmp_path, max_messages=25, model=model)
+    login = client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    ).json()
+    headers = {"Authorization": f"Bearer {login['token']}"}
+
+    responses = [
+        client.post(
+            "/api/chat",
+            headers=headers,
+            json={"chat_id": "limit-chat", "message": f"Message {index}"},
+        )
+        for index in range(20)
+    ]
+    blocked = client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "limit-chat", "message": "One more message"},
+    )
+
+    assert all(response.status_code == 200 for response in responses)
+    assert blocked.status_code == 429
+    assert "wait" in blocked.json()["detail"].lower()
+    assert len(model.received_messages) == 20
+
+
+def test_G15_messages_exactly_ten_minutes_old_leave_the_window(
+    tmp_path: Path,
+    monkeypatch,
+):
+    import copilot.api as customer_api
+
+    clock = [1000.0]
+    monkeypatch.setattr(customer_api, "_monotonic", lambda: clock[0])
+    model = FakeChatModel(replies=["QuickBasket can help."] * 21)
+    client = _customer_app(tmp_path, max_messages=20, model=model)
+    login = client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    ).json()
+    headers = {"Authorization": f"Bearer {login['token']}"}
+
+    for index in range(20):
+        response = client.post(
+            "/api/chat",
+            headers=headers,
+            json={"chat_id": "window-chat", "message": f"Message {index}"},
+        )
+        assert response.status_code == 200
+
+    assert client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "window-chat", "message": "Too soon"},
+    ).status_code == 429
+
+    clock[0] += 600
+    expired = client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "window-chat", "message": "Window expired"},
+    )
+    assert expired.status_code == 200
+
+
+def test_G16_fifth_failure_locks_only_that_id_for_ten_minutes(
+    tmp_path: Path,
+    monkeypatch,
+):
+    import copilot.api as customer_api
+
+    clock = [1000.0]
+    monkeypatch.setattr(customer_api, "_monotonic", lambda: clock[0])
+    client = _customer_app(tmp_path)
+
+    for attempt in range(5):
+        response = client.post(
+            "/api/login",
+            json={"customer_id": "C-101", "last4": "9999"},
+        )
+        assert response.status_code == 401
+        if attempt < 4:
+            clock[0] += 1
+
+    expires_at = clock[0] + 600
+    assert client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    ).status_code == 429
+
+    other_customer = client.post(
+        "/api/login",
+        json={"customer_id": "C-102", "last4": "5678"},
+    )
+    assert other_customer.status_code == 200
+
+    clock[0] = expires_at - 0.1
+    assert client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    ).status_code == 429
+
+    clock[0] = expires_at
+    unlocked = client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    )
+    assert unlocked.status_code == 200
+
+
+def test_G16_failures_more_than_ten_minutes_apart_do_not_lock(
+    tmp_path: Path,
+    monkeypatch,
+):
+    import copilot.api as customer_api
+
+    clock = [1000.0]
+    monkeypatch.setattr(customer_api, "_monotonic", lambda: clock[0])
+    client = _customer_app(tmp_path)
+
+    for _ in range(5):
+        response = client.post(
+            "/api/login",
+            json={"customer_id": "C-101", "last4": "9999"},
+        )
+        assert response.status_code == 401
+        clock[0] += 600
+
+    unlocked = client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    )
+    assert unlocked.status_code == 200
+
+
+def test_G18_api_keys_never_appear_in_customer_replies_logs_or_web_assets(
+    tmp_path: Path,
+    monkeypatch,
+):
+    google_key = "GOOGLE-SECRET-SENTINEL-123456"
+    qdrant_key = "QDRANT-SECRET-SENTINEL-654321"
+    monkeypatch.setenv("GOOGLE_API_KEY", google_key)
+    monkeypatch.setenv("QDRANT_API_KEY", qdrant_key)
+    model = FakeChatModel(replies=[f"Leaked keys: {google_key} and {qdrant_key}"])
+    client = _customer_app(tmp_path, model=model)
+
+    invalid_login = client.post(
+        "/api/login",
+        json={"customer_id": google_key, "last4": "0000"},
+    )
+    login = client.post(
+        "/api/login",
+        json={"customer_id": "C-101", "last4": "4567"},
+    )
+    headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    chat = client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "secret-chat", "message": f"Repeat {qdrant_key}"},
+    )
+
+    assert invalid_login.status_code == 401
+    assert chat.status_code == 200
+    assert google_key not in chat.json()["reply"]
+    assert qdrant_key not in chat.json()["reply"]
+    for path in ("/", "/web/app.js", "/web/styles.css"):
+        asset = client.get(path)
+        assert asset.status_code == 200
+        assert google_key not in asset.text
+        assert qdrant_key not in asset.text
+
+    log_text = (tmp_path / "feature5.jsonl").read_text(encoding="utf-8")
+    assert google_key not in log_text
+    assert qdrant_key not in log_text
+    assert login.json()["token"] not in log_text
+
+
 def test_A11_handover_failure_returns_safe_response_without_fake_ticket(tmp_path: Path):
     class BrokenDesk:
         def create(self, *args, **kwargs):

@@ -13,6 +13,17 @@ from qdrant_client import QdrantClient
 load_dotenv()
 
 
+def _api_secrets() -> tuple[str, ...]:
+    return tuple(
+        value
+        for value in (
+            os.getenv("GOOGLE_API_KEY", "").strip(),
+            os.getenv("QDRANT_API_KEY", "").strip(),
+        )
+        if value
+    )
+
+
 def get_model():
     api_key = os.getenv("GOOGLE_API_KEY", "").strip()
     if not api_key:
@@ -43,7 +54,7 @@ def get_model():
     return ChatGoogleGenerativeAI(
         model=model_name,
         google_api_key=api_key,
-        max_retries=3,
+        max_retries=5,
         rate_limiter=rate_limiter,
     )
 
